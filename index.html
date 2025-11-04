@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Viva-Mining - Connexion</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="auth-page">
+    <div class="container">
+        <div class="auth-container">
+            <div class="logo">
+                <h1>VIVA-MINING</h1>
+                <p>Plateforme de minage de cryptomonnaie</p>
+            </div>
+
+            <!-- Formulaire Connexion -->
+            <div class="form-container active" id="loginForm">
+                <h2>Connexion</h2>
+                <form id="loginFormElement">
+                    <div class="input-group">
+                        <input type="email" id="loginEmail" placeholder="Adresse e-mail" required>
+                    </div>
+                    <div class="input-group">
+                        <input type="password" id="loginPassword" placeholder="Mot de passe" required>
+                    </div>
+                    <button type="submit" class="btn-primary">Se connecter</button>
+                </form>
+                <p class="switch-form">
+                    Pas de compte ? <a href="#" id="showRegisterLink">S'inscrire</a>
+                </p>
+            </div>
+
+            <!-- Formulaire Inscription -->
+            <div class="form-container" id="registerForm">
+                <h2>Inscription</h2>
+                <form id="registerFormElement">
+                    <div class="input-group">
+                        <input type="text" id="registerName" placeholder="Nom complet" required>
+                    </div>
+                    <div class="input-group">
+                        <input type="email" id="registerEmail" placeholder="Adresse e-mail" required>
+                    </div>
+                    <div class="input-group">
+                        <input type="password" id="registerPassword" placeholder="Mot de passe" required>
+                    </div>
+                    <div class="input-group">
+                        <select id="registerCountry" required>
+                            <option value="">Sélectionnez votre pays</option>
+                            <option value="Togo">Togo</option>
+                            <option value="Burkina">Burkina Faso</option>
+                            <option value="Bénin">Bénin</option>
+                            <option value="Niger">Niger</option>
+                            <option value="Mali">Mali</option>
+                            <option value="Congo RDC">Congo RDC</option>
+                            <option value="Côte d'Ivoire">Côte d'Ivoire</option>
+                            <option value="Sénégal">Sénégal</option>
+                            <option value="Cameroun">Cameroun</option>
+                            <option value="Gabon">Gabon</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn-primary">Créer un compte</button>
+                </form>
+                <p class="switch-form">
+                    Déjà un compte ? <a href="#" id="showLoginLink">Se connecter</a>
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script>
+        // Initialisation simple pour la page de connexion
+        document.addEventListener('DOMContentLoaded', function() {
+            // Vérifier si déjà connecté
+            const currentUser = localStorage.getItem('viva_currentUser');
+            const adminUser = localStorage.getItem('viva_adminUser');
+            
+            if (currentUser || adminUser) {
+                if (adminUser) {
+                    window.location.href = 'admin.html';
+                } else {
+                    window.location.href = 'dashboard.html';
+                }
+                return;
+            }
+
+            // Gestion des formulaires
+            const loginForm = document.getElementById('loginFormElement');
+            const registerForm = document.getElementById('registerFormElement');
+            const showRegisterLink = document.getElementById('showRegisterLink');
+            const showLoginLink = document.getElementById('showLoginLink');
+
+            // Basculer entre connexion/inscription
+            showRegisterLink.addEventListener('click', function(e) {
+                e.preventDefault();
+                document.getElementById('loginForm').classList.remove('active');
+                document.getElementById('registerForm').classList.add('active');
+            });
+
+            showLoginLink.addEventListener('click', function(e) {
+                e.preventDefault();
+                document.getElementById('registerForm').classList.remove('active');
+                document.getElementById('loginForm').classList.add('active');
+            });
+
+            // Connexion
+            loginForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                
+                const email = document.getElementById('loginEmail').value;
+                const password = document.getElementById('loginPassword').value;
+
+                // Vérification compte admin
+                if (email === CONFIG.ADMIN.email && password === CONFIG.ADMIN.password) {
+                    localStorage.setItem('viva_adminUser', JSON.stringify({ email: email, role: 'admin' }));
+                    showNotification('Connexion admin réussie!', 'success');
+                    setTimeout(() => {
+                        window.location.href = 'admin.html';
+                    }, 1000);
+                    return;
+                }
+
+                // Vérification compte utilisateur normal
+                const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+                const user = users.find(u => u.email === email && u.password === password && !u.blocked);
+
+                if (user) {
+                    localStorage.setItem('viva_currentUser', JSON.stringify(user));
+                    showNotification('Connexion réussie!', 'success');
+                    setTimeout(() => {
+                        window.location.href = 'dashboard.html';
+                    }, 1000);
+                } else {
+                    showNotification('Email ou mot de passe incorrect!', 'error');
+                }
+            });
+
+            // Inscription
+            registerForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                
+                const name = document.getElementById('registerName').value;
+                const email = document.getElementById('registerEmail').value;
+                const password = document.getElementById('registerPassword').value;
+                const country = document.getElementById('registerCountry').value;
+
+                // Validation email
+                if (!isValidEmail(email)) {
+                    showNotification('Format d\'email invalide!', 'error');
+                    return;
+                }
+
+                // Vérifier si email existe
+                const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+                if (users.find(u => u.email === email)) {
+                    showNotification('Cet email est déjà utilisé!', 'error');
+                    return;
+                }
+
+                // Gestion parrainage
+                const urlParams = new URLSearchParams(window.location.search);
+                const referrerId = urlParams.get('ref');
+
+                // Créer utilisateur
+                const newUser = {
+                    id: 'user_' + Date.now(),
+                    name: name,
+                    email: email,
+                    password: password,
+                    country: country,
+                    balance: 0,
+                    totalEarnings: 0,
+                    referralCode: generateReferralCode(),
+                    referrerId: referrerId || null,
+                    activeReferrals: 0,
+                    referralBonus: 0,
+                    machines: [],
+                    transactions: [],
+                    createdAt: new Date().toISOString(),
+                    blocked: false,
+                    hasPurchasedMachine: false
+                };
+
+                users.push(newUser);
+                localStorage.setItem('viva_users', JSON.stringify(users));
+                localStorage.setItem('viva_currentUser', JSON.stringify(newUser));
+
+                showNotification('Compte créé avec succès!', 'success');
+                setTimeout(() => {
+                    window.location.href = 'dashboard.html';
+                }, 1500);
+            });
+
+            function isValidEmail(email) {
+                const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+                return emailRegex.test(email);
+            }
+
+            function generateReferralCode() {
+                return 'VIVA' + Math.random().toString(36).substr(2, 8).toUpperCase();
+            }
+
+            function showNotification(message, type = 'info') {
+                const notification = document.createElement('div');
+                notification.className = `notification ${type}`;
+                notification.textContent = message;
+                document.body.appendChild(notification);
+                setTimeout(() => notification.remove(), 5000);
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin - Viva-Mining</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="admin-body">
+    <!-- Vérification admin -->
+    <div id="adminAuthCheck" style="display: none; text-align: center; padding: 50px;">
+        <h2>Accès Administrateur Requis</h2>
+        <p>Vous devez être connecté en tant qu'administrateur pour accéder à cette page.</p>
+        <a href="index.html" class="btn-primary">Se connecter</a>
+    </div>
+
+    <div class="admin-container" id="adminContent" style="display: none;">
+        <!-- Sidebar -->
+        <div class="admin-sidebar">
+            <div class="admin-logo">
+                <h2>VIVA-MINING</h2>
+                <p>Panel Administrateur</p>
+            </div>
+            <nav class="admin-nav">
+                <a href="#" class="admin-nav-link active" onclick="showAdminSection('dashboard')">📊 Tableau de Bord</a>
+                <a href="#" class="admin-nav-link" onclick="showAdminSection('withdrawals')">💸 Gestion Retraits</a>
+                <a href="#" class="admin-nav-link" onclick="showAdminSection('users')">👥 Utilisateurs</a>
+                <a href="#" class="admin-nav-link" onclick="showAdminSection('history')">📋 Historique</a>
+                <a href="#" class="admin-nav-link" onclick="showAdminSection('gifts')">🎁 Envoi Cadeaux</a>
+                <a href="#" class="admin-nav-link logout" onclick="adminLogout()">🚪 Déconnexion</a>
+            </nav>
+        </div>
+
+        <!-- Main Content -->
+        <div class="admin-main">
+            <!-- Tableau de Bord -->
+            <div id="admin-dashboard" class="admin-section active">
+                <h1>Tableau de Bord</h1>
+                <div class="admin-stats-grid">
+                    <div class="admin-stat-card">
+                        <h3>Utilisateurs Total</h3>
+                        <div class="admin-stat-number" id="totalUsers">0</div>
+                    </div>
+                    <div class="admin-stat-card">
+                        <h3>Argent Total Reçu</h3>
+                        <div class="admin-stat-number" id="totalMoneyReceived">0 FCFA</div>
+                    </div>
+                    <div class="admin-stat-card">
+                        <h3>Total Retraits</h3>
+                        <div class="admin-stat-number" id="totalWithdrawals">0 FCFA</div>
+                    </div>
+                    <div class="admin-stat-card">
+                        <h3>Frais de 12%</h3>
+                        <div class="admin-stat-number" id="totalFees">0 FCFA</div>
+                    </div>
+                    <div class="admin-stat-card">
+                        <h3>Argent sur Comptes</h3>
+                        <div class="admin-stat-number" id="totalAccountMoney">0 FCFA</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gestion Retraits -->
+            <div id="admin-withdrawals" class="admin-section">
+                <h1>Gestion des Retraits</h1>
+                <div class="withdrawals-list" id="withdrawalsList">
+                    <!-- Liste des retraits en attente -->
+                </div>
+            </div>
+
+            <!-- Gestion Utilisateurs -->
+            <div id="admin-users" class="admin-section">
+                <h1>Gestion des Utilisateurs</h1>
+                <div class="users-list" id="usersList">
+                    <!-- Liste des utilisateurs -->
+                </div>
+            </div>
+
+            <!-- Historique -->
+            <div id="admin-history" class="admin-section">
+                <h1>Historique des Transactions</h1>
+                <div class="transactions-list" id="transactionsList">
+                    <!-- Historique des transactions -->
+                </div>
+            </div>
+
+            <!-- Envoi Cadeaux -->
+            <div id="admin-gifts" class="admin-section">
+                <h1>Envoi de Cadeaux</h1>
+                <div class="gift-form">
+                    <div class="input-group">
+                        <select id="giftUserSelect">
+                            <option value="">Sélectionner un utilisateur</option>
+                        </select>
+                    </div>
+                    <div class="input-group">
+                        <input type="number" id="giftAmount" placeholder="Montant (FCFA)" min="1">
+                    </div>
+                    <button onclick="sendGift()" class="btn-primary">🎁 Envoyer le Cadeau</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const adminUser = JSON.parse(localStorage.getItem('viva_adminUser'));
+            const authCheck = document.getElementById('adminAuthCheck');
+            const adminContent = document.getElementById('adminContent');
+
+            if (!adminUser) {
+                authCheck.style.display = 'block';
+                adminContent.style.display = 'none';
+                return;
+            }
+
+            authCheck.style.display = 'none';
+            adminContent.style.display = 'flex';
+            
+            loadAdminDashboard();
+        });
+
+        function loadAdminDashboard() {
+            updateAdminStats();
+            loadAdminWithdrawals();
+            loadAdminUsers();
+            loadAdminHistory();
+            loadGiftUsers();
+        }
+
+        function updateAdminStats() {
+            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+            const transactions = JSON.parse(localStorage.getItem('viva_transactions')) || [];
+            const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
+
+            const totalUsers = users.length;
+            const totalMoneyReceived = transactions
+                .filter(t => (t.type === 'deposit' || t.type === 'machine_purchase') && t.status === 'completed')
+                .reduce((sum, t) => sum + Math.abs(t.amount), 0);
+            
+            const totalWithdrawals = withdrawals
+                .filter(w => w.status === 'completed')
+                .reduce((sum, w) => sum + w.amount, 0);
+            
+            const totalFees = withdrawals
+                .filter(w => w.status === 'completed')
+                .reduce((sum, w) => sum + w.fees, 0);
+            
+            const totalAccountMoney = users.reduce((sum, u) => sum + u.balance, 0);
+
+            document.getElementById('totalUsers').textContent = totalUsers;
+            document.getElementById('totalMoneyReceived').textContent = totalMoneyReceived.toLocaleString() + ' FCFA';
+            document.getElementById('totalWithdrawals').textContent = totalWithdrawals.toLocaleString() + ' FCFA';
+            document.getElementById('totalFees').textContent = totalFees.toLocaleString() + ' FCFA';
+            document.getElementById('totalAccountMoney').textContent = totalAccountMoney.toLocaleString() + ' FCFA';
+        }
+
+        function loadAdminWithdrawals() {
+            const container = document.getElementById('withdrawalsList');
+            const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
+            
+            const pendingWithdrawals = withdrawals.filter(w => w.status === 'pending');
+
+            if (pendingWithdrawals.length === 0) {
+                container.innerHTML = '<p class="no-data">Aucune demande de retrait en attente.</p>';
+                return;
+            }
+
+            container.innerHTML = pendingWithdrawals.map(withdrawal => `
+                <div class="withdrawal-item">
+                    <div class="withdrawal-info">
+                        <strong>${withdrawal.userName}</strong>
+                        <p>${withdrawal.phoneNumber} • ${withdrawal.operator} • ${withdrawal.country}</p>
+                        <p>Montant: ${withdrawal.amount.toLocaleString()} FCFA</p>
+                        <p>Frais: ${withdrawal.fees.toLocaleString()} FCFA</p>
+                        <p>Net à payer: <strong>${(withdrawal.amount - withdrawal.fees).toLocaleString()} FCFA</strong></p>
+                        <small>${new Date(withdrawal.date).toLocaleString()}</small>
+                    </div>
+                    <div class="withdrawal-actions">
+                        <button class="btn-success" onclick="approveWithdrawal('${withdrawal.id}')">✅ Approuver</button>
+                        <button class="btn-warning" onclick="rejectWithdrawal('${withdrawal.id}')">❌ Refuser</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function loadAdminUsers() {
+            const container = document.getElementById('usersList');
+            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+
+            if (users.length === 0) {
+                container.innerHTML = '<p class="no-data">Aucun utilisateur inscrit.</p>';
+                return;
+            }
+
+            container.innerHTML = users.map(user => `
+                <div class="user-item ${user.blocked ? 'blocked' : ''}">
+                    <div class="user-info">
+                        <strong>${user.name}</strong>
+                        <p>${user.email} • ${user.country}</p>
+                        <p>Solde: ${user.balance.toLocaleString()} FCFA</p>
+                        <p>Inscrit le: ${new Date(user.createdAt).toLocaleDateString()}</p>
+                        <p>Filleuls actifs: ${user.activeReferrals || 0}</p>
+                        <p>Machines: ${user.machines ? user.machines.length : 0}</p>
+                    </div>
+                    <div class="user-actions">
+                        <button class="${user.blocked ? 'btn-success' : 'btn-warning'}" 
+                                onclick="toggleUserBlock('${user.id}')">
+                            ${user.blocked ? '✅ Débloquer' : '🚫 Bloquer'}
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function loadAdminHistory() {
+            const container = document.getElementById('transactionsList');
+            const transactions = JSON.parse(localStorage.getItem('viva_transactions')) || [];
+            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+
+            const sortedTransactions = transactions.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            if (sortedTransactions.length === 0) {
+                container.innerHTML = '<p class="no-data">Aucune transaction enregistrée.</p>';
+                return;
+            }
+
+            container.innerHTML = sortedTransactions.map(transaction => {
+                const user = users.find(u => u.id === transaction.userId);
+                const userName = user ? user.name : 'Utilisateur inconnu';
+                const amountClass = transaction.amount > 0 ? 'positive' : 'negative';
+                const typeIcon = transaction.amount > 0 ? '📈' : '📉';
+
+                return `
+                    <div class="transaction-item">
+                        <div class="transaction-info">
+                            <strong>${userName}</strong>
+                            <p>${typeIcon} ${transaction.description}</p>
+                            <small>${new Date(transaction.date).toLocaleString()}</small>
+                        </div>
+                        <div class="transaction-amount ${amountClass}">
+                            ${transaction.amount > 0 ? '+' : ''}${transaction.amount.toLocaleString()} FCFA
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function loadGiftUsers() {
+            const select = document.getElementById('giftUserSelect');
+            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+
+            select.innerHTML = '<option value="">Sélectionner un utilisateur</option>' +
+                users.map(user => `
+                    <option value="${user.id}">${user.name} (${user.email}) - ${user.balance.toLocaleString()} FCFA</option>
+                `).join('');
+        }
+
+        function approveWithdrawal(withdrawalId) {
+            const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
+            const withdrawal = withdrawals.find(w => w.id === withdrawalId);
+            
+            if (withdrawal) {
+                withdrawal.status = 'completed';
+                withdrawal.processedAt = new Date().toISOString();
+                withdrawal.processedBy = 'admin';
+                
+                localStorage.setItem('viva_withdrawals', JSON.stringify(withdrawals));
+                showNotification('Retrait approuvé avec succès!', 'success');
+                loadAdminWithdrawals();
+                updateAdminStats();
+            }
+        }
+
+        function rejectWithdrawal(withdrawalId) {
+            const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
+            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+            
+            const withdrawal = withdrawals.find(w => w.id === withdrawalId);
+            if (withdrawal) {
+                // Rembourser l'utilisateur
+                const user = users.find(u => u.id === withdrawal.userId);
+                if (user) {
+                    user.balance += withdrawal.total;
+                    
+                    // Mettre à jour l'utilisateur
+                    const userIndex = users.findIndex(u => u.id === user.id);
+                    if (userIndex !== -1) {
+                        users[userIndex] = user;
+                        localStorage.setItem('viva_users', JSON.stringify(users));
+                    }
+                }
+
+                withdrawal.status = 'rejected';
+                withdrawal.processedAt = new Date().toISOString();
+                withdrawal.processedBy = 'admin';
+                
+                localStorage.setItem('viva_withdrawals', JSON.stringify(withdrawals));
+                showNotification('Retrait refusé et montant remboursé!', 'success');
+                loadAdminWithdrawals();
+                updateAdminStats();
+            }
+        }
+
+        function toggleUserBlock(userId) {
+            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+            const user = users.find(u => u.id === userId);
+            
+            if (user) {
+                user.blocked = !user.blocked;
+                localStorage.setItem('viva_users', JSON.stringify(users));
+                showNotification(`Utilisateur ${user.blocked ? 'bloqué' : 'débloqué'}!`, 'success');
+                loadAdminUsers();
+            }
+        }
+
+        function sendGift() {
+            const userId = document.getElementById('giftUserSelect').value;
+            const amount = parseInt(document.getElementById('giftAmount').value);
+
+            if (!userId || !amount || amount < 1) {
+                showNotification('Veuillez sélectionner un utilisateur et un montant valide!', 'error');
+                return;
+            }
+
+            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+            const user = users.find(u => u.id === userId);
+
+            if (user) {
+                user.balance += amount;
+                
+                // Enregistrer la transaction
+                const transactions = JSON.parse(localStorage.getItem('viva_transactions')) || [];
+                transactions.push({
+                    id: 'tx_' + Date.now(),
+                    userId: user.id,
+                    type: 'admin_gift',
+                    amount: amount,
+                    description: `Cadeau de l'administrateur`,
+                    date: new Date().toISOString(),
+                    status: 'completed'
+                });
+                localStorage.setItem('viva_transactions', JSON.stringify(transactions));
+
+                // Mettre à jour l'utilisateur
+                const userIndex = users.findIndex(u => u.id === user.id);
+                if (userIndex !== -1) {
+                    users[userIndex] = user;
+                    localStorage.setItem('viva_users', JSON.stringify(users));
+                }
+                
+                updateAdminStats();
+                loadGiftUsers();
+                
+                showNotification(`🎁 Cadeau de ${amount.toLocaleString()} FCFA envoyé à ${user.name}!`, 'success');
+                
+                document.getElementById('giftAmount').value = '';
+            }
+        }
+
+        function showAdminSection(sectionName) {
+            // Masquer toutes les sections
+            const sections = document.querySelectorAll('.admin-section');
+            sections.forEach(section => section.classList.remove('active'));
+
+            // Désactiver tous les liens
+            const links = document.querySelectorAll('.admin-nav-link');
+            links.forEach(link => link.classList.remove('active'));
+
+            // Afficher la section demandée
+            document.getElementById(`admin-${sectionName}`).classList.add('active');
+
+            // Activer le lien correspondant
+            event.target.classList.add('active');
+
+            // Recharger les données
+            if (sectionName === 'dashboard') {
+                updateAdminStats();
+            } else if (sectionName === 'withdrawals') {
+                loadAdminWithdrawals();
+            } else if (sectionName === 'users') {
+                loadAdminUsers();
+            } else if (sectionName === 'history') {
+                loadAdminHistory();
+            }
+        }
+
+        function adminLogout() {
+            localStorage.removeItem('viva_adminUser');
+            window.location.href = 'index.html';
+        }
+
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `notification ${type}`;
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            setTimeout(() => notification.remove(), 5000);
+        }
+    </script>
+</body>
+</html>

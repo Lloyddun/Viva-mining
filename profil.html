@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mon Compte - Viva-Mining</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">VIVA-MINING</div>
+        <div class="nav-links">
+            <a href="dashboard.html" class="nav-link">Accueil</a>
+            <a href="produits.html" class="nav-link">Produits</a>
+            <a href="profil.html" class="nav-link active">Mon Compte</a>
+            <button onclick="logout()" class="logout-btn">Déconnexion</button>
+        </div>
+    </nav>
+
+    <div class="container">
+        <!-- Vérification connexion -->
+        <div id="authCheck" style="display: none;">
+            <p>Veuillez vous connecter pour accéder à cette page.</p>
+            <a href="index.html" class="btn-primary">Se connecter</a>
+        </div>
+
+        <!-- Contenu principal -->
+        <div id="mainContent">
+            <div class="profile-header">
+                <h1>Mon Compte</h1>
+                <div class="user-info">
+                    <p><strong>Email:</strong> <span id="userEmail"></span></p>
+                    <p><strong>Solde:</strong> <span id="userBalance"></span> FCFA</p>
+                    <p><strong>Revenus cumulés:</strong> <span id="userTotalEarnings"></span> FCFA</p>
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <button class="btn-primary" onclick="showDepositModal()">💰 Recharger</button>
+                <button class="btn-secondary" onclick="showWithdrawalModal()">💸 Retirer</button>
+            </div>
+
+            <!-- Section Parrainage -->
+            <div class="referral-section">
+                <h3>🎁 Programme de Parrainage</h3>
+                <div class="referral-stats">
+                    <div class="stat-item">
+                        <span>Filleuls actifs:</span>
+                        <strong id="activeRefCount">0</strong>
+                    </div>
+                    <div class="stat-item">
+                        <span>Bonus reçus:</span>
+                        <strong id="totalRefBonus">0 FCFA</strong>
+                    </div>
+                </div>
+                <div class="referral-link">
+                    <input type="text" id="userReferralLink" readonly>
+                    <button onclick="copyUserReferralLink()" class="btn-primary">📋 Copier</button>
+                </div>
+                <div class="referral-levels">
+                    <h4>Paliers de récompense:</h4>
+                    <ul>
+                        <li>5 filleuls actifs → 2 500 FCFA</li>
+                        <li>10 filleuls actifs → 5 000 FCFA</li>
+                        <li>20 filleuls actifs → 10 000 FCFA</li>
+                        <li>30 filleuls actifs → 25 000 FCFA</li>
+                        <li>40 filleuls actifs → 30 000 FCFA</li>
+                    </ul>
+                    <p class="note">💡 Un filleul est actif seulement s'il a acheté au moins une machine</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Dépôt -->
+    <div id="depositModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal('depositModal')">&times;</span>
+            <h3>Recharger Mon Compte</h3>
+            <form id="depositForm">
+                <div class="input-group">
+                    <input type="number" id="depositAmount" placeholder="Montant (FCFA)" required min="100">
+                </div>
+                <div class="input-group">
+                    <input type="tel" id="depositPhone" placeholder="Numéro de téléphone" required>
+                </div>
+                <div class="input-group">
+                    <select id="depositOperator" required>
+                        <option value="">Opérateur</option>
+                        <option value="MTN">MTN</option>
+                        <option value="Orange">Orange</option>
+                        <option value="Moov">Moov</option>
+                        <option value="Airtel">Airtel</option>
+                        <option value="Wave">Wave</option>
+                        <option value="T-money">T-money</option>
+                        <option value="Nita">Nita</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn-primary">Procéder au Paiement</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Retrait -->
+    <div id="withdrawalModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal('withdrawalModal')">&times;</span>
+            <h3>Demande de Retrait</h3>
+            <form id="withdrawalForm">
+                <div class="input-group">
+                    <input type="number" id="withdrawalAmount" placeholder="Montant (FCFA)" min="6500" max="1000000" required>
+                    <small>Min: 6 500 FCFA - Max: 1 000 000 FCFA</small>
+                </div>
+                <div class="input-group">
+                    <input type="tel" id="withdrawalPhone" placeholder="Numéro de téléphone" required>
+                </div>
+                <div class="input-group">
+                    <select id="withdrawalCountry" required>
+                        <option value="">Pays</option>
+                        <option value="Togo">Togo</option>
+                        <option value="Burkina">Burkina Faso</option>
+                        <option value="Bénin">Bénin</option>
+                        <option value="Niger">Niger</option>
+                        <option value="Mali">Mali</option>
+                        <option value="Congo RDC">Congo RDC</option>
+                        <option value="Côte d'Ivoire">Côte d'Ivoire</option>
+                        <option value="Sénégal">Sénégal</option>
+                        <option value="Cameroun">Cameroun</option>
+                        <option value="Gabon">Gabon</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <select id="withdrawalOperator" required>
+                        <option value="">Opérateur</option>
+                        <option value="MTN">MTN</option>
+                        <option value="Orange">Orange</option>
+                        <option value="Moov">Moov</option>
+                        <option value="Airtel">Airtel</option>
+                        <option value="Wave">Wave</option>
+                        <option value="T-money">T-money</option>
+                        <option value="Nita">Nita</option>
+                    </select>
+                </div>
+                <div class="withdrawal-info">
+                    <p>Frais de retrait: <span id="withdrawalFees">0</span> FCFA (12%)</p>
+                    <p>Montant net: <span id="withdrawalNet">0</span> FCFA</p>
+                    <p class="schedule">⏰ Retraits: Lundi à Samedi, 19h-22h</p>
+                </div>
+                <button type="submit" class="btn-primary">Demander le Retrait</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="payment.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const currentUser = JSON.parse(localStorage.getItem('viva_currentUser'));
+            const authCheck = document.getElementById('authCheck');
+            const mainContent = document.getElementById('mainContent');
+
+            if (!currentUser) {
+                authCheck.style.display = 'block';
+                mainContent.style.display = 'none';
+                return;
+            }
+
+            authCheck.style.display = 'none';
+            mainContent.style.display = 'block';
+            
+            loadProfileData(currentUser);
+            setupEventListeners();
+        });
+
+        function loadProfileData(user) {
+            document.getElementById('userEmail').textContent = user.email;
+            document.getElementById('userBalance').textContent = user.balance.toLocaleString();
+            document.getElementById('userTotalEarnings').textContent = user.totalEarnings.toLocaleString();
+            
+            // Parrainage
+            document.getElementById('activeRefCount').textContent = user.activeReferrals || 0;
+            document.getElementById('totalRefBonus').textContent = (user.referralBonus || 0).toLocaleString() + ' FCFA';
+            
+            // Lien parrainage
+            const referralLink = document.getElementById('userReferralLink');
+            if (referralLink) {
+                referralLink.value = window.location.origin + '/index.html?ref=' + user.referralCode;
+            }
+        }
+
+        function setupEventListeners() {
+            // Formulaire dépôt
+            const depositForm = document.getElementById('depositForm');
+            if (depositForm) {
+                depositForm.addEventListener('submit', handleDeposit);
+            }
+
+            // Formulaire retrait
+            const withdrawalForm = document.getElementById('withdrawalForm');
+            if (withdrawalForm) {
+                withdrawalForm.addEventListener('submit', handleWithdrawal);
+                const amountInput = document.getElementById('withdrawalAmount');
+                if (amountInput) {
+                    amountInput.addEventListener('input', calculateWithdrawalFees);
+                }
+            }
+
+            // Modals
+            window.onclick = function(event) {
+                const modals = document.getElementsByClassName('modal');
+                for (let modal of modals) {
+                    if (event.target === modal) {
+                        modal.style.display = 'none';
+                    }
+                }
+            }
+        }
+
+        function showDepositModal() {
+            document.getElementById('depositModal').style.display = 'block';
+        }
+
+        function showWithdrawalModal() {
+            document.getElementById('withdrawalModal').style.display = 'block';
+            calculateWithdrawalFees();
+        }
+
+        function closeModal(modalId) {
+            document.getElementById(modalId).style.display = 'none';
+        }
+
+        function calculateWithdrawalFees() {
+            const amount = parseInt(document.getElementById('withdrawalAmount').value) || 0;
+            const fees = Math.round(amount * CONFIG.WITHDRAWAL.fee);
+            const netAmount = amount - fees;
+
+            document.getElementById('withdrawalFees').textContent = fees.toLocaleString();
+            document.getElementById('withdrawalNet').textContent = netAmount.toLocaleString();
+        }
+
+        async function handleDeposit(e) {
+            e.preventDefault();
+            
+            const amount = parseInt(document.getElementById('depositAmount').value);
+            const phone = document.getElementById('depositPhone').value;
+            const operator = document.getElementById('depositOperator').value;
+
+            if (amount < 100) {
+                showNotification('Le montant minimum de dépôt est 100 FCFA', 'error');
+                return;
+            }
+
+            const result = await paymentSystem.makeDeposit(amount, phone, operator);
+            
+            if (result.success) {
+                showNotification('Redirection vers le paiement...', 'success');
+                setTimeout(() => {
+                    window.location.href = result.url;
+                }, 2000);
+            } else {
+                showNotification(result.message, 'error');
+            }
+        }
+
+        async function handleWithdrawal(e) {
+            e.preventDefault();
+            
+            const amount = parseInt(document.getElementById('withdrawalAmount').value);
+            const phone = document.getElementById('withdrawalPhone').value;
+            const country = document.getElementById('withdrawalCountry').value;
+            const operator = document.getElementById('withdrawalOperator').value;
+
+            const result = paymentSystem.processWithdrawal(amount, phone, country, operator);
+            
+            if (result.success) {
+                showNotification(result.message, 'success');
+                closeModal('withdrawalModal');
+                // Recharger les données
+                setTimeout(() => {
+                    const user = JSON.parse(localStorage.getItem('viva_currentUser'));
+                    loadProfileData(user);
+                }, 1000);
+            } else {
+                showNotification(result.message, 'error');
+            }
+        }
+
+        function copyUserReferralLink() {
+            const input = document.getElementById('userReferralLink');
+            input.select();
+            document.execCommand('copy');
+            showNotification('Lien copié dans le presse-papier!', 'success');
+        }
+
+        function logout() {
+            localStorage.removeItem('viva_currentUser');
+            window.location.href = 'index.html';
+        }
+
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `notification ${type}`;
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            setTimeout(() => notification.remove(), 5000);
+        }
+    </script>
+</body>
+</html>
