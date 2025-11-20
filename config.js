@@ -29,7 +29,10 @@ const CONFIG = {
         { id: 'A4', name: 'Energy Miner', price: 57471, dailyIncome: 2400, duration: 35 },
         { id: 'A5', name: 'Pro Miner', price: 91954, dailyIncome: 3800, duration: 35 },
         { id: 'A6', name: 'Ultra Miner', price: 137931, dailyIncome: 5800, duration: 35 },
-        { id: 'A7', name: 'Titan Miner', price: 206897, dailyIncome: 8500, duration: 35 }
+        { id: 'A7', name: 'Titan Miner', price: 206897, dailyIncome: 8500, duration: 35 },
+        { id: 'A8', name: 'Platinum Miner', price: 275862, dailyIncome: 11500, duration: 35 },
+        { id: 'A9', name: 'Diamond Miner', price: 344827, dailyIncome: 14500, duration: 35 },
+        { id: 'A10', name: 'Quantum Miner', price: 689655, dailyIncome: 29000, duration: 35 }
     ],
 
     // Programme de parrainage
