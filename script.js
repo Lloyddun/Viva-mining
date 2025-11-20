@@ -5,18 +5,30 @@ class VivaMiningApp {
         this.init();
     }
 
-    init() {
-        this.checkAuth();
+    async init() {
+        await this.checkAuth();
         this.setupEventListeners();
-        this.loadUserData();
+        await this.loadUserData();
     }
 
     // Vérification de l'authentification
-    checkAuth() {
+    async checkAuth() {
         const currentPath = window.location.pathname;
-        
+
         // Récupérer l'utilisateur connecté
-        this.currentUser = JSON.parse(localStorage.getItem('viva_currentUser'));
+        const storedUser = JSON.parse(localStorage.getItem('viva_currentUser'));
+        if (storedUser) {
+            // Rafraîchir les données depuis la DB
+            this.currentUser = await DB.getUser(storedUser.id);
+            if (!this.currentUser) {
+                // Utilisateur supprimé ou invalide
+                localStorage.removeItem('viva_currentUser');
+            } else {
+                // Mettre à jour le stockage local au cas où
+                localStorage.setItem('viva_currentUser', JSON.stringify(this.currentUser));
+            }
+        }
+
         const adminUser = JSON.parse(localStorage.getItem('viva_adminUser'));
 
         // Pages protégées - redirection si non connecté
@@ -49,8 +61,11 @@ class VivaMiningApp {
 
     // Initialisation de l'espace admin
     initAdmin() {
-        this.loadAdminDashboard();
-        this.setupAdminEventListeners();
+        // Les fonctions admin sont chargées dans le fichier admin.html ou gérées ici si nécessaire
+        // Pour simplifier, on garde la structure existante mais les données seront chargées dynamiquement
+        if (window.showAdminSection) {
+             showAdminSection('dashboard');
+        }
     }
 
     // Configuration des événements
@@ -91,12 +106,12 @@ class VivaMiningApp {
     // Gestion de la connexion
     async handleLogin(e) {
         e.preventDefault();
-        
+
         const email = document.getElementById('loginEmail').value;
         const password = document.getElementById('loginPassword').value;
 
-        // Vérification compte admin
-        if (email === CONFIG.ADMIN.email && password === CONFIG.ADMIN.password) {
+        // Vérification compte admin (insensible à la casse pour l'email)
+        if (email.toLowerCase() === CONFIG.ADMIN.email.toLowerCase() && password === CONFIG.ADMIN.password) {
             localStorage.setItem('viva_adminUser', JSON.stringify({ email: email, role: 'admin' }));
             this.showNotification('Connexion admin réussie!', 'success');
             setTimeout(() => {
@@ -105,25 +120,32 @@ class VivaMiningApp {
             return;
         }
 
-        // Vérification compte utilisateur normal
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-        const user = users.find(u => u.email === email && u.password === password && !u.blocked);
+        // Vérification compte utilisateur normal via Firebase
+        try {
+            const user = await DB.getUserByEmail(email);
 
-        if (user) {
-            localStorage.setItem('viva_currentUser', JSON.stringify(user));
-            this.showNotification('Connexion réussie!', 'success');
-            setTimeout(() => {
-                window.location.href = 'dashboard.html';
-            }, 1000);
-        } else {
-            this.showNotification('Email ou mot de passe incorrect!', 'error');
+            if (user && user.password === password && !user.blocked) {
+                this.currentUser = user;
+                localStorage.setItem('viva_currentUser', JSON.stringify(user));
+                this.showNotification('Connexion réussie!', 'success');
+                setTimeout(() => {
+                    window.location.href = 'dashboard.html';
+                }, 1000);
+            } else if (user && user.blocked) {
+                this.showNotification('Votre compte est bloqué. Contactez le support.', 'error');
+            } else {
+                this.showNotification('Email ou mot de passe incorrect!', 'error');
+            }
+        } catch (error) {
+            console.error(error);
+            this.showNotification('Erreur de connexion', 'error');
         }
     }
 
     // Gestion de l'inscription
     async handleRegister(e) {
         e.preventDefault();
-        
+
         const name = document.getElementById('registerName').value;
         const email = document.getElementById('registerEmail').value;
         const password = document.getElementById('registerPassword').value;
@@ -136,15 +158,23 @@ class VivaMiningApp {
         }
 
         // Vérifier si l'email existe déjà
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-        if (users.find(u => u.email === email)) {
+        const existingUser = await DB.getUserByEmail(email);
+        if (existingUser) {
             this.showNotification('Cet email est déjà utilisé!', 'error');
             return;
         }
 
         // Gestion du parrainage
         const urlParams = new URLSearchParams(window.location.search);
-        const referrerId = urlParams.get('ref');
+        const referralCode = urlParams.get('ref');
+        let referrerId = null;
+
+        if (referralCode) {
+             const referrer = await DB.getReferrer(referralCode);
+             if (referrer) {
+                 referrerId = referrer.id;
+             }
+        }
 
         // Créer le nouvel utilisateur
         const newUser = {
@@ -160,28 +190,31 @@ class VivaMiningApp {
             activeReferrals: 0,
             referralBonus: 0,
             machines: [],
-            transactions: [],
+            // transactions removed from user object, stored in separate collection
             createdAt: new Date().toISOString(),
             blocked: false,
-            hasPurchasedMachine: false // NOUVEAU: Pour suivre les filleuls actifs
+            hasPurchasedMachine: false
         };
 
-        users.push(newUser);
-        localStorage.setItem('viva_users', JSON.stringify(users));
+        const result = await DB.createUser(newUser);
 
-        this.showNotification('Compte créé avec succès!', 'success');
-        
-        // Connexion automatique
-        localStorage.setItem('viva_currentUser', JSON.stringify(newUser));
-        setTimeout(() => {
-            window.location.href = 'dashboard.html';
-        }, 1500);
+        if (result.success) {
+            this.showNotification('Compte créé avec succès!', 'success');
+
+            // Connexion automatique
+            localStorage.setItem('viva_currentUser', JSON.stringify(newUser));
+            setTimeout(() => {
+                window.location.href = 'dashboard.html';
+            }, 1500);
+        } else {
+            this.showNotification('Erreur lors de la création du compte: ' + result.error, 'error');
+        }
     }
 
-    // Gestion du dépôt
+    // Gestion du dépôt (MANUEL)
     async handleDeposit(e) {
         e.preventDefault();
-        
+
         const amount = parseInt(document.getElementById('depositAmount').value);
         const phone = document.getElementById('depositPhone').value;
         const operator = document.getElementById('depositOperator').value;
@@ -191,35 +224,65 @@ class VivaMiningApp {
             return;
         }
 
-        const result = await paymentSystem.makeDeposit(amount, phone, operator);
-        
+        const user = this.getCurrentUser();
+        if (!user) return;
+
+        // Création de la demande de dépôt manuel
+        const depositData = {
+            id: 'dep_' + Date.now(),
+            userId: user.id,
+            userName: user.name,
+            userEmail: user.email,
+            amount: amount,
+            phone: phone,
+            operator: operator,
+            status: 'pending',
+            date: new Date().toISOString()
+        };
+
+        const result = await DB.createDepositRequest(depositData);
+
         if (result.success) {
-            this.showNotification('Redirection vers le paiement...', 'success');
-            setTimeout(() => {
-                window.location.href = result.url;
-            }, 2000);
+            // Enregistrer aussi dans l'historique des transactions (pending)
+            await DB.createTransaction({
+                id: 'tx_' + Date.now(),
+                userId: user.id,
+                type: 'deposit_request',
+                amount: amount,
+                description: `Demande de dépôt via ${operator} (${phone})`,
+                date: new Date().toISOString(),
+                status: 'pending'
+            });
+
+            this.showNotification('Demande de dépôt envoyée ! En attente de validation par l\'administrateur.', 'success');
+            this.closeModal('depositModal');
         } else {
-            this.showNotification(result.message, 'error');
+            this.showNotification('Erreur lors de la demande de dépôt', 'error');
         }
     }
 
     // Gestion du retrait
     async handleWithdrawal(e) {
         e.preventDefault();
-        
+
         const amount = parseInt(document.getElementById('withdrawalAmount').value);
         const phone = document.getElementById('withdrawalPhone').value;
         const country = document.getElementById('withdrawalCountry').value;
         const operator = document.getElementById('withdrawalOperator').value;
 
-        const result = paymentSystem.processWithdrawal(amount, phone, country, operator);
-        
-        if (result.success) {
-            this.showNotification(result.message, 'success');
-            this.closeModal('withdrawalModal');
-            this.updateUI();
-        } else {
-            this.showNotification(result.message, 'error');
+        // Logique de validation et calcul (reprise de payment.js mais simplifiée ici ou appel à paymentSystem si on le garde)
+        // Pour simplifier et centraliser, on utilise paymentSystem qui sera mis à jour
+        if (typeof paymentSystem !== 'undefined') {
+             const result = await paymentSystem.processWithdrawal(amount, phone, country, operator);
+             if (result.success) {
+                this.showNotification(result.message, 'success');
+                this.closeModal('withdrawalModal');
+                // Recharger les données
+                await this.loadUserData();
+                this.updateUI();
+            } else {
+                this.showNotification(result.message, 'error');
+            }
         }
     }
 
@@ -233,15 +296,18 @@ class VivaMiningApp {
         document.getElementById('withdrawalNet').textContent = netAmount.toLocaleString();
     }
 
-    // Activation des machines - CORRIGÉE POUR 00h30
-    activateMachines() {
-        const user = this.getCurrentUser();
+    // Activation des machines
+    async activateMachines() {
+        const storedUser = this.getCurrentUser();
+        if (!storedUser) return;
+
+        // Récupérer la version la plus récente de l'utilisateur
+        const user = await DB.getUser(storedUser.id);
         if (!user) return;
 
         const now = new Date();
         const todayReset = new Date(now.getFullYear(), now.getMonth(), now.getDate(), CONFIG.RESET_TIME.hour, CONFIG.RESET_TIME.minute);
-        
-        // Si l'heure actuelle est avant 00h30, utiliser la date d'hier
+
         if (now < todayReset) {
             todayReset.setDate(todayReset.getDate() - 1);
         }
@@ -249,54 +315,67 @@ class VivaMiningApp {
         const todayDate = todayReset.toDateString();
         const lastActivation = user.lastActivation;
 
-        // Vérifier si déjà activé aujourd'hui
         if (lastActivation === todayDate) {
             this.showNotification('Vous avez déjà activé vos machines aujourd\'hui! Revenez après 00h30.', 'error');
             return;
         }
 
-        // Calculer les revenus
         let dailyIncome = 0;
-        user.machines.forEach(machine => {
-            if (this.isMachineActive(machine)) {
-                dailyIncome += machine.dailyIncome * machine.quantity;
-            }
-        });
+        if (user.machines) {
+            user.machines.forEach(machine => {
+                if (this.isMachineActive(machine)) {
+                    dailyIncome += machine.dailyIncome * machine.quantity;
+                }
+            });
+        }
 
         if (dailyIncome === 0) {
             this.showNotification('Aucune machine active trouvée!', 'error');
             return;
         }
 
-        // Mettre à jour le solde
+        // Mettre à jour le solde et la date
         user.balance += dailyIncome;
         user.totalEarnings += dailyIncome;
         user.lastActivation = todayDate;
 
-        // Enregistrer la transaction
-        this.recordTransaction(user.id, {
-            type: 'daily_income',
-            amount: dailyIncome,
-            description: `Revenus quotidiens des machines`
+        // Transaction DB
+        await DB.updateUser(user.id, {
+            balance: user.balance,
+            totalEarnings: user.totalEarnings,
+            lastActivation: user.lastActivation
         });
 
-        // Sauvegarder
-        this.updateUser(user);
-        
-        // Désactiver le bouton
+        await DB.createTransaction({
+            id: 'tx_' + Date.now(),
+            userId: user.id,
+            type: 'daily_income',
+            amount: dailyIncome,
+            description: `Revenus quotidiens des machines`,
+            date: new Date().toISOString(),
+            status: 'completed'
+        });
+
+        // Update local storage
+        localStorage.setItem('viva_currentUser', JSON.stringify(user));
+        this.currentUser = user;
+
         const btn = document.getElementById('activateBtn');
         if (btn) {
             btn.disabled = true;
             btn.textContent = '✅ Déjà activé aujourd\'hui - Retour après 00h30';
         }
-        
+
         this.showNotification(`✅ Machines activées! +${dailyIncome.toLocaleString()} FCFA`, 'success');
         this.updateUI();
     }
 
-    // Achat de machine - CORRIGÉE POUR PARRAINAGE
-    purchaseMachine(machineId, quantity = 1) {
-        const user = this.getCurrentUser();
+    // Achat de machine
+    async purchaseMachine(machineId, quantity = 1) {
+        const storedUser = this.getCurrentUser();
+        if (!storedUser) return;
+
+        const user = await DB.getUser(storedUser.id);
         if (!user) return;
 
         const machineConfig = CONFIG.MACHINES.find(m => m.id === machineId);
@@ -304,16 +383,14 @@ class VivaMiningApp {
 
         const totalPrice = machineConfig.price * quantity;
 
-        // Vérifier le solde
         if (user.balance < totalPrice) {
             this.showNotification(`Solde insuffisant! Il vous manque ${(totalPrice - user.balance).toLocaleString()} FCFA`, 'error');
             return;
         }
 
-        // Déduire le prix
         user.balance -= totalPrice;
 
-        // Ajouter ou mettre à jour la machine
+        if (!user.machines) user.machines = [];
         const existingMachine = user.machines.find(m => m.id === machineId);
         if (existingMachine) {
             existingMachine.quantity += quantity;
@@ -331,88 +408,98 @@ class VivaMiningApp {
             });
         }
 
-        // ✅ CORRECTION: Vérifier le parrainage APRÈS achat
-        this.checkReferralAfterPurchase(user.id);
-
-        // Enregistrer la transaction
-        this.recordTransaction(user.id, {
-            type: 'machine_purchase',
-            amount: -totalPrice,
-            description: `Achat ${quantity}x ${machineConfig.name}`
+        // Update User
+        await DB.updateUser(user.id, {
+            balance: user.balance,
+            machines: user.machines
         });
 
-        // Sauvegarder
-        this.updateUser(user);
+        // Transaction
+        await DB.createTransaction({
+            id: 'tx_' + Date.now(),
+            userId: user.id,
+            type: 'machine_purchase',
+            amount: -totalPrice,
+            description: `Achat ${quantity}x ${machineConfig.name}`,
+            date: new Date().toISOString(),
+            status: 'completed'
+        });
+
+        // Referral check
+        await this.checkReferralAfterPurchase(user.id);
+
+        // Update local state
+        localStorage.setItem('viva_currentUser', JSON.stringify(user));
+        this.currentUser = user;
+
         this.showNotification(`✅ Achat réussi! ${quantity}x ${machineConfig.name}`, 'success');
         this.closeModal('purchaseModal');
         this.updateUI();
     }
 
-    // ✅ NOUVELLE FONCTION: Vérifier parrainage après achat
-    checkReferralAfterPurchase(userId) {
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-        const user = users.find(u => u.id === userId);
-        
+    async checkReferralAfterPurchase(userId) {
+        const user = await DB.getUser(userId);
+
         if (user && user.referrerId && !user.hasPurchasedMachine) {
-            const referrer = users.find(u => u.id === user.referrerId);
+            const referrer = await DB.getUser(user.referrerId);
             if (referrer) {
-                referrer.activeReferrals = (referrer.activeReferrals || 0) + 1;
-                user.hasPurchasedMachine = true; // Marquer comme ayant acheté
-                
-                // Vérifier les bonus de parrainage
-                this.checkReferralBonus(referrer);
-                
-                localStorage.setItem('viva_users', JSON.stringify(users));
-                
-                // Notification pour le parrain
-                this.showNotification(`🎉 Nouveau filleul actif! ${user.name} a acheté une machine.`, 'success');
+                const newActiveCount = (referrer.activeReferrals || 0) + 1;
+
+                await DB.updateUser(user.id, { hasPurchasedMachine: true });
+                await DB.updateUser(referrer.id, { activeReferrals: newActiveCount });
+
+                // Check bonus for referrer
+                referrer.activeReferrals = newActiveCount; // Update local object for checkReferralBonus
+                await this.checkReferralBonus(referrer);
             }
         }
     }
 
-    // Vérifier si une machine est active
-    isMachineActive(machine) {
-        const purchaseDate = new Date(machine.purchaseDate);
-        const expiryDate = new Date(purchaseDate.getTime() + machine.duration * 24 * 60 * 60 * 1000);
-        return new Date() < expiryDate && machine.active;
-    }
-
-    // Génération code de parrainage
-    generateReferralCode() {
-        return 'VIVA' + Math.random().toString(36).substr(2, 8).toUpperCase();
-    }
-
-    // Vérification des bonus de parrainage
-    checkReferralBonus(user) {
+    async checkReferralBonus(user) {
         const activeRefs = user.activeReferrals;
         let bonus = 0;
 
-        // Trouver le palier atteint
         for (const [threshold, amount] of Object.entries(CONFIG.REFERRAL_BONUS)) {
             if (activeRefs >= parseInt(threshold)) {
                 bonus = Math.max(bonus, amount);
             }
         }
 
-        // Appliquer le bonus si supérieur au bonus actuel
-        if (bonus > user.referralBonus) {
-            const bonusToAdd = bonus - user.referralBonus;
-            user.balance += bonusToAdd;
-            user.referralBonus = bonus;
+        if (bonus > (user.referralBonus || 0)) {
+            const bonusToAdd = bonus - (user.referralBonus || 0);
+            const newBalance = user.balance + bonusToAdd;
 
-            this.recordTransaction(user.id, {
+            await DB.updateUser(user.id, {
+                balance: newBalance,
+                referralBonus: bonus
+            });
+
+            await DB.createTransaction({
+                id: 'tx_' + Date.now(),
+                userId: user.id,
                 type: 'referral_bonus',
                 amount: bonusToAdd,
-                description: `Bonus parrainage (${activeRefs} filleuls actifs)`
+                description: `Bonus parrainage (${activeRefs} filleuls actifs)`,
+                date: new Date().toISOString(),
+                status: 'completed'
             });
 
             this.showNotification(`🎉 Bonus parrainage! +${bonusToAdd.toLocaleString()} FCFA pour ${activeRefs} filleuls actifs`, 'success');
         }
     }
 
+    isMachineActive(machine) {
+        const purchaseDate = new Date(machine.purchaseDate);
+        const expiryDate = new Date(purchaseDate.getTime() + machine.duration * 24 * 60 * 60 * 1000);
+        return new Date() < expiryDate && machine.active;
+    }
+
+    generateReferralCode() {
+        return 'VIVA' + Math.random().toString(36).substr(2, 8).toUpperCase();
+    }
+
     // Gestion des modals
     setupModals() {
-        // Fermer modal en cliquant en dehors
         window.onclick = (event) => {
             const modals = document.getElementsByClassName('modal');
             for (let modal of modals) {
@@ -422,7 +509,6 @@ class VivaMiningApp {
             }
         }
 
-        // Boutons de fermeture
         const closeButtons = document.getElementsByClassName('close');
         for (let btn of closeButtons) {
             btn.onclick = function() {
@@ -431,7 +517,6 @@ class VivaMiningApp {
         }
     }
 
-    // Affichage des modals
     showDepositModal() {
         document.getElementById('depositModal').style.display = 'block';
     }
@@ -457,12 +542,10 @@ class VivaMiningApp {
         document.getElementById(modalId).style.display = 'none';
     }
 
-    // Mise à jour de l'interface
     updateUI() {
         const user = this.getCurrentUser();
         if (!user) return;
 
-        // Mettre à jour les soldes
         const balanceElements = document.querySelectorAll('#currentBalance, #userBalance');
         balanceElements.forEach(el => {
             if (el) el.textContent = user.balance.toLocaleString();
@@ -473,22 +556,18 @@ class VivaMiningApp {
             if (el) el.textContent = user.totalEarnings.toLocaleString();
         });
 
-        // Mettre à jour l'email
         const emailElement = document.getElementById('userEmail');
         if (emailElement) emailElement.textContent = user.email;
 
-        // Mettre à jour les machines actives
         const activeMachinesElement = document.getElementById('activeMachines');
         if (activeMachinesElement) {
-            const activeCount = user.machines.filter(m => this.isMachineActive(m)).length;
+            const activeCount = user.machines ? user.machines.filter(m => this.isMachineActive(m)).length : 0;
             activeMachinesElement.textContent = activeCount;
         }
 
-        // Mettre à jour le parrainage
         this.updateReferralUI(user);
     }
 
-    // Mise à jour de l'interface parrainage
     updateReferralUI(user) {
         const refLink = document.getElementById('referralLink') || document.getElementById('userReferralLink');
         if (refLink) {
@@ -506,10 +585,9 @@ class VivaMiningApp {
         });
     }
 
-    // Chargement des données utilisateur
-    loadUserData() {
+    async loadUserData() {
         if (window.location.pathname.includes('dashboard.html')) {
-            this.loadDashboard();
+            await this.loadDashboard();
         } else if (window.location.pathname.includes('produits.html')) {
             this.loadProducts();
         } else if (window.location.pathname.includes('profil.html')) {
@@ -517,23 +595,26 @@ class VivaMiningApp {
         }
     }
 
-    // Chargement du dashboard - CORRIGÉ POUR 00h30
-    loadDashboard() {
-        this.updateUI();
-        
-        const user = this.getCurrentUser();
-        if (!user) return;
+    async loadDashboard() {
+        const storedUser = this.getCurrentUser();
+        if (!storedUser) return;
 
+        // Refresh user data
+        this.currentUser = await DB.getUser(storedUser.id);
+        localStorage.setItem('viva_currentUser', JSON.stringify(this.currentUser));
+
+        this.updateUI();
+
+        const user = this.currentUser;
         const now = new Date();
         const todayReset = new Date(now.getFullYear(), now.getMonth(), now.getDate(), CONFIG.RESET_TIME.hour, CONFIG.RESET_TIME.minute);
-        
+
         if (now < todayReset) {
             todayReset.setDate(todayReset.getDate() - 1);
         }
 
         const todayDate = todayReset.toDateString();
-        
-        // Vérifier activation du jour
+
         const btn = document.getElementById('activateBtn');
         if (btn) {
             if (user.lastActivation === todayDate) {
@@ -546,12 +627,10 @@ class VivaMiningApp {
         }
     }
 
-    // Chargement des produits
     loadProducts() {
         const container = document.getElementById('machinesContainer');
         if (!container) return;
 
-        // Afficher les machines disponibles
         container.innerHTML = CONFIG.MACHINES.map(machine => `
             <div class="machine-card">
                 <h3>${machine.name}</h3>
@@ -564,17 +643,15 @@ class VivaMiningApp {
             </div>
         `).join('');
 
-        // Afficher les machines de l'utilisateur
         this.loadUserMachines();
     }
 
-    // Chargement des machines de l'utilisateur
     loadUserMachines() {
         const container = document.getElementById('userMachinesList');
         const user = this.getCurrentUser();
         if (!container || !user) return;
 
-        if (user.machines.length === 0) {
+        if (!user.machines || user.machines.length === 0) {
             container.innerHTML = '<p>Aucune machine achetée pour le moment.</p>';
             return;
         }
@@ -597,276 +674,12 @@ class VivaMiningApp {
         }).join('');
     }
 
-    // Chargement du profil
     loadProfile() {
         this.updateUI();
     }
 
-    // ADMIN FUNCTIONS
-    setupAdminEventListeners() {
-        // Rien de spécifique pour le moment
-    }
-
-    // Chargement du dashboard admin
-    loadAdminDashboard() {
-        this.updateAdminStats();
-        this.loadAdminWithdrawals();
-        this.loadAdminUsers();
-        this.loadAdminHistory();
-        this.loadGiftUsers();
-    }
-
-    // Mise à jour des statistiques admin
-    updateAdminStats() {
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-        const transactions = JSON.parse(localStorage.getItem('viva_transactions')) || [];
-        const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
-
-        // Calcul des statistiques
-        const totalUsers = users.length;
-        const totalMoneyReceived = transactions
-            .filter(t => t.type === 'deposit' && t.status === 'completed')
-            .reduce((sum, t) => sum + t.amount, 0);
-        
-        const totalWithdrawals = withdrawals
-            .filter(w => w.status === 'completed')
-            .reduce((sum, w) => sum + w.amount, 0);
-        
-        const totalFees = withdrawals
-            .filter(w => w.status === 'completed')
-            .reduce((sum, w) => sum + w.fees, 0);
-        
-        const totalAccountMoney = users.reduce((sum, u) => sum + u.balance, 0);
-
-        // Mise à jour de l'interface
-        document.getElementById('totalUsers').textContent = totalUsers;
-        document.getElementById('totalMoneyReceived').textContent = totalMoneyReceived.toLocaleString() + ' FCFA';
-        document.getElementById('totalWithdrawals').textContent = totalWithdrawals.toLocaleString() + ' FCFA';
-        document.getElementById('totalFees').textContent = totalFees.toLocaleString() + ' FCFA';
-        document.getElementById('totalAccountMoney').textContent = totalAccountMoney.toLocaleString() + ' FCFA';
-    }
-
-    // Chargement des retraits admin
-    loadAdminWithdrawals() {
-        const container = document.getElementById('withdrawalsList');
-        const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
-        
-        const pendingWithdrawals = withdrawals.filter(w => w.status === 'pending');
-
-        if (pendingWithdrawals.length === 0) {
-            container.innerHTML = '<p>Aucune demande de retrait en attente.</p>';
-            return;
-        }
-
-        container.innerHTML = pendingWithdrawals.map(withdrawal => `
-            <div class="withdrawal-item">
-                <div class="withdrawal-info">
-                    <strong>${withdrawal.userName}</strong>
-                    <p>${withdrawal.phoneNumber} • ${withdrawal.operator} • ${withdrawal.country}</p>
-                    <p>Montant: ${withdrawal.amount.toLocaleString()} FCFA</p>
-                    <p>Frais: ${withdrawal.fees.toLocaleString()} FCFA</p>
-                    <p>Net: ${(withdrawal.amount - withdrawal.fees).toLocaleString()} FCFA</p>
-                    <small>${new Date(withdrawal.date).toLocaleString()}</small>
-                </div>
-                <div class="withdrawal-actions">
-                    <button class="btn-success" onclick="vivaApp.approveWithdrawal('${withdrawal.id}')">✅ Approuver</button>
-                    <button class="btn-warning" onclick="vivaApp.rejectWithdrawal('${withdrawal.id}')">❌ Refuser</button>
-                </div>
-            </div>
-        `).join('');
-    }
-
-    // Approuver un retrait
-    approveWithdrawal(withdrawalId) {
-        const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
-        const withdrawal = withdrawals.find(w => w.id === withdrawalId);
-        
-        if (withdrawal) {
-            withdrawal.status = 'completed';
-            withdrawal.processedAt = new Date().toISOString();
-            
-            localStorage.setItem('viva_withdrawals', JSON.stringify(withdrawals));
-            this.showNotification('Retrait approuvé avec succès!', 'success');
-            this.loadAdminWithdrawals();
-            this.updateAdminStats();
-        }
-    }
-
-    // Refuser un retrait
-    rejectWithdrawal(withdrawalId) {
-        const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-        
-        const withdrawal = withdrawals.find(w => w.id === withdrawalId);
-        if (withdrawal) {
-            // Rembourser l'utilisateur
-            const user = users.find(u => u.id === withdrawal.userId);
-            if (user) {
-                user.balance += withdrawal.total; // total = amount + fees
-                this.updateUser(user);
-            }
-
-            withdrawal.status = 'rejected';
-            withdrawal.processedAt = new Date().toISOString();
-            
-            localStorage.setItem('viva_withdrawals', JSON.stringify(withdrawals));
-            this.showNotification('Retrait refusé et montant remboursé!', 'success');
-            this.loadAdminWithdrawals();
-            this.updateAdminStats();
-        }
-    }
-
-    // Chargement des utilisateurs admin
-    loadAdminUsers() {
-        const container = document.getElementById('usersList');
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-
-        if (users.length === 0) {
-            container.innerHTML = '<p>Aucun utilisateur inscrit.</p>';
-            return;
-        }
-
-        container.innerHTML = users.map(user => `
-            <div class="user-item ${user.blocked ? 'blocked' : ''}">
-                <div class="user-info">
-                    <strong>${user.name}</strong>
-                    <p>${user.email} • ${user.country}</p>
-                    <p>Solde: ${user.balance.toLocaleString()} FCFA</p>
-                    <p>Inscrit le: ${new Date(user.createdAt).toLocaleDateString()}</p>
-                    <p>Filleuls actifs: ${user.activeReferrals || 0}</p>
-                </div>
-                <div class="user-actions">
-                    <button class="${user.blocked ? 'btn-success' : 'btn-warning'}" 
-                            onclick="vivaApp.toggleUserBlock('${user.id}')">
-                        ${user.blocked ? '✅ Débloquer' : '🚫 Bloquer'}
-                    </button>
-                </div>
-            </div>
-        `).join('');
-    }
-
-    // Bloquer/Débloquer un utilisateur
-    toggleUserBlock(userId) {
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-        const user = users.find(u => u.id === userId);
-        
-        if (user) {
-            user.blocked = !user.blocked;
-            localStorage.setItem('viva_users', JSON.stringify(users));
-            this.showNotification(`Utilisateur ${user.blocked ? 'bloqué' : 'débloqué'}!`, 'success');
-            this.loadAdminUsers();
-        }
-    }
-
-    // Chargement de l'historique admin
-    loadAdminHistory() {
-        const container = document.getElementById('transactionsList');
-        const transactions = JSON.parse(localStorage.getItem('viva_transactions')) || [];
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-
-        // Trier par date (plus récent en premier)
-        const sortedTransactions = transactions.sort((a, b) => new Date(b.date) - new Date(a.date));
-
-        if (sortedTransactions.length === 0) {
-            container.innerHTML = '<p>Aucune transaction enregistrée.</p>';
-            return;
-        }
-
-        container.innerHTML = sortedTransactions.map(transaction => {
-            const user = users.find(u => u.id === transaction.userId);
-            const userName = user ? user.name : 'Utilisateur inconnu';
-            const amountClass = transaction.amount > 0 ? 'positive' : 'negative';
-
-            return `
-                <div class="transaction-item">
-                    <div class="transaction-info">
-                        <strong>${userName}</strong>
-                        <p>${transaction.description}</p>
-                        <small>${new Date(transaction.date).toLocaleString()}</small>
-                    </div>
-                    <div class="transaction-amount ${amountClass}">
-                        ${transaction.amount > 0 ? '+' : ''}${transaction.amount.toLocaleString()} FCFA
-                    </div>
-                </div>
-            `;
-        }).join('');
-    }
-
-    // Chargement des utilisateurs pour les cadeaux
-    loadGiftUsers() {
-        const select = document.getElementById('giftUserSelect');
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-
-        select.innerHTML = '<option value="">Sélectionner un utilisateur</option>' +
-            users.map(user => `
-                <option value="${user.id}">${user.name} (${user.email}) - ${user.balance.toLocaleString()} FCFA</option>
-            `).join('');
-    }
-
-    // Envoi de cadeau
-    sendGift() {
-        const userId = document.getElementById('giftUserSelect').value;
-        const amount = parseInt(document.getElementById('giftAmount').value);
-
-        if (!userId || !amount || amount < 1) {
-            this.showNotification('Veuillez sélectionner un utilisateur et un montant valide!', 'error');
-            return;
-        }
-
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-        const user = users.find(u => u.id === userId);
-
-        if (user) {
-            user.balance += amount;
-            
-            // Enregistrer la transaction
-            this.recordTransaction(user.id, {
-                type: 'admin_gift',
-                amount: amount,
-                description: `Cadeau de l'administrateur`
-            });
-
-            localStorage.setItem('viva_users', JSON.stringify(users));
-            
-            // Mettre à jour l'interface admin
-            this.updateAdminStats();
-            this.loadGiftUsers();
-            
-            this.showNotification(`🎁 Cadeau de ${amount.toLocaleString()} FCFA envoyé à ${user.name}!`, 'success');
-            
-            // Réinitialiser le formulaire
-            document.getElementById('giftAmount').value = '';
-        }
-    }
-
-    // UTILITAIRES
     getCurrentUser() {
         return JSON.parse(localStorage.getItem('viva_currentUser'));
-    }
-
-    updateUser(user) {
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-        const index = users.findIndex(u => u.id === user.id);
-        
-        if (index !== -1) {
-            users[index] = user;
-            localStorage.setItem('viva_users', JSON.stringify(users));
-            localStorage.setItem('viva_currentUser', JSON.stringify(user));
-        }
-    }
-
-    recordTransaction(userId, transactionData) {
-        const transactions = JSON.parse(localStorage.getItem('viva_transactions')) || [];
-        const transaction = {
-            id: 'tx_' + Date.now(),
-            userId: userId,
-            date: new Date().toISOString(),
-            status: 'completed',
-            ...transactionData
-        };
-
-        transactions.push(transaction);
-        localStorage.setItem('viva_transactions', JSON.stringify(transactions));
     }
 
     isValidEmail(email) {
@@ -875,21 +688,15 @@ class VivaMiningApp {
     }
 
     showNotification(message, type = 'info') {
-        // Créer l'élément de notification
         const notification = document.createElement('div');
         notification.className = `notification ${type}`;
         notification.textContent = message;
-
-        // Ajouter au body
         document.body.appendChild(notification);
-
-        // Supprimer après 5 secondes
         setTimeout(() => {
             notification.remove();
         }, 5000);
     }
 
-    // Déconnexion
     logout() {
         localStorage.removeItem('viva_currentUser');
         window.location.href = 'index.html';
@@ -899,81 +706,6 @@ class VivaMiningApp {
         localStorage.removeItem('viva_adminUser');
         window.location.href = 'index.html';
     }
-}
-
-// Fonctions globales pour les événements HTML
-function showLogin() {
-    document.getElementById('loginForm').classList.add('active');
-    document.getElementById('registerForm').classList.remove('active');
-}
-
-function showRegister() {
-    document.getElementById('registerForm').classList.add('active');
-    document.getElementById('loginForm').classList.remove('active');
-}
-
-function showDepositModal() {
-    vivaApp.showDepositModal();
-}
-
-function showWithdrawalModal() {
-    vivaApp.showWithdrawalModal();
-}
-
-function activateMachines() {
-    vivaApp.activateMachines();
-}
-
-function confirmPurchase() {
-    const machineId = document.getElementById('modalMachineName').textContent;
-    const quantity = parseInt(document.getElementById('purchaseQuantity').value);
-    vivaApp.purchaseMachine(machineId, quantity);
-}
-
-function copyReferralLink() {
-    const input = document.getElementById('referralLink') || document.getElementById('userReferralLink');
-    input.select();
-    document.execCommand('copy');
-    vivaApp.showNotification('Lien copié dans le presse-papier!', 'success');
-}
-
-function copyUserReferralLink() {
-    copyReferralLink();
-}
-
-function showAdminSection(sectionName) {
-    // Masquer toutes les sections
-    const sections = document.querySelectorAll('.admin-section');
-    sections.forEach(section => section.classList.remove('active'));
-
-    // Désactiver tous les liens
-    const links = document.querySelectorAll('.admin-nav-link');
-    links.forEach(link => link.classList.remove('active'));
-
-    // Afficher la section demandée
-    document.getElementById(`admin-${sectionName}`).classList.add('active');
-
-    // Activer le lien correspondant
-    event.target.classList.add('active');
-
-    // Recharger les données si nécessaire
-    if (sectionName === 'dashboard') {
-        vivaApp.updateAdminStats();
-    } else if (sectionName === 'withdrawals') {
-        vivaApp.loadAdminWithdrawals();
-    } else if (sectionName === 'users') {
-        vivaApp.loadAdminUsers();
-    } else if (sectionName === 'history') {
-        vivaApp.loadAdminHistory();
-    }
-}
-
-function logout() {
-    vivaApp.logout();
-}
-
-function adminLogout() {
-    vivaApp.adminLogout();
 }
 
 // Initialisation de l'application
