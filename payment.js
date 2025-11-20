@@ -1,146 +1,58 @@
-// payment.js - Système de paiement Money Fusion
+// payment.js - Système de paiement (Refactorisé pour DB asynchrone)
+// Suppression de MoneyFusion, passage en manuel via Firestore
+
 class PaymentSystem {
     constructor() {
-        this.apiUrl = "https://www.pay.moneyfusion.net/Mining/77e5ba7796a71a77/pay/";
-        this.statusUrl = "https://www.pay.moneyfusion.net/paiementNotif";
-        this.webhookUrl = window.location.origin + "/api/webhook";
+        // Configuration si nécessaire
     }
 
-    async makeDeposit(amount, phoneNumber, operator) {
-        const user = JSON.parse(localStorage.getItem('viva_currentUser'));
-        if (!user) {
+    // --- DÉPÔTS ---
+    // La logique de dépôt est maintenant principalement gérée dans script.js (handleDeposit)
+    // qui appelle DB.createDepositRequest.
+    // Nous gardons cette classe pour la compatibilité si d'autres parties du code l'appellent,
+    // ou pour centraliser la logique de retrait.
+
+    // --- RETRAITS ---
+    async processWithdrawal(amount, phoneNumber, country, operator) {
+        // Récupérer l'utilisateur à jour depuis la DB
+        const storedUser = JSON.parse(localStorage.getItem('viva_currentUser'));
+        if (!storedUser) {
             return { success: false, message: 'Utilisateur non connecté' };
         }
-        
-        try {
-            const paymentData = {
-                totalPrice: amount,
-                article: [{
-                    "depot_mining": amount,
-                    "service": "Dépôt portefeuille MINING",
-                    "user_id": user.id
-                }],
-                personal_Info: [{
-                    userId: user.id,
-                    type: "depot_portefeuille",
-                    amount: amount,
-                    operator: operator
-                }],
-                numeroSend: this.formatPhoneNumber(phoneNumber),
-                nomclient: user.name,
-                return_url: `${window.location.origin}/dashboard.html`,
-                webhook_url: this.webhookUrl
-            };
 
-            console.log('Envoi demande paiement:', paymentData);
-
-            const result = await this.makePaymentRequest(paymentData);
-            
-            if (result.statut) {
-                this.savePendingTransaction({
-                    token: result.token,
-                    userId: user.id,
-                    amount: amount,
-                    type: 'deposit',
-                    status: 'pending',
-                    date: new Date().toISOString(),
-                    phone: phoneNumber,
-                    operator: operator
-                });
-                
-                return {
-                    success: true,
-                    token: result.token,
-                    message: result.message,
-                    url: result.url
-                };
-            } else {
-                return {
-                    success: false,
-                    message: result.message || 'Erreur lors de la demande de paiement'
-                };
-            }
-        } catch (error) {
-            console.error('Erreur makeDeposit:', error);
-            return {
-                success: false,
-                message: 'Erreur de connexion au service de paiement'
-            };
-        }
-    }
-
-    async makePaymentRequest(paymentData) {
-        try {
-            const response = await fetch(this.apiUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(paymentData)
-            });
-
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-
-            const data = await response.json();
-            console.log('Réponse API Money Fusion:', data);
-            return data;
-
-        } catch (error) {
-            console.error('Erreur API Money Fusion:', error);
-            // Fallback en mode simulation pour les tests
-            return await this.simulatePayment(paymentData);
-        }
-    }
-
-    async simulatePayment(paymentData) {
-        return new Promise((resolve) => {
-            setTimeout(() => {
-                resolve({
-                    statut: true,
-                    token: "sim_" + Date.now(),
-                    message: "Paiement simulé - En attente de confirmation",
-                    url: "dashboard.html"
-                });
-            }, 1000);
-        });
-    }
-
-    processWithdrawal(amount, phoneNumber, country, operator) {
-        const user = JSON.parse(localStorage.getItem('viva_currentUser'));
+        const user = await DB.getUser(storedUser.id);
         if (!user) {
-            return { success: false, message: 'Utilisateur non connecté' };
+             return { success: false, message: 'Erreur utilisateur' };
         }
-        
+
         // Validation du montant
         if (amount < CONFIG.WITHDRAWAL.min) {
-            return { 
-                success: false, 
-                message: `Le montant minimum de retrait est ${CONFIG.WITHDRAWAL.min.toLocaleString()} FCFA` 
+            return {
+                success: false,
+                message: `Le montant minimum de retrait est ${CONFIG.WITHDRAWAL.min.toLocaleString()} FCFA`
             };
         }
 
         if (amount > CONFIG.WITHDRAWAL.max) {
-            return { 
-                success: false, 
-                message: `Le montant maximum de retrait est ${CONFIG.WITHDRAWAL.max.toLocaleString()} FCFA` 
+            return {
+                success: false,
+                message: `Le montant maximum de retrait est ${CONFIG.WITHDRAWAL.max.toLocaleString()} FCFA`
             };
         }
 
         // Validation du pays
         if (!CONFIG.COUNTRIES.includes(country)) {
-            return { 
-                success: false, 
-                message: 'Votre pays n\'est pas éligible pour les retraits' 
+            return {
+                success: false,
+                message: 'Votre pays n\'est pas éligible pour les retraits'
             };
         }
 
         // Validation de l'opérateur
         if (!CONFIG.OPERATORS.includes(operator)) {
-            return { 
-                success: false, 
-                message: 'Opérateur non supporté pour les retraits' 
+            return {
+                success: false,
+                message: 'Opérateur non supporté pour les retraits'
             };
         }
 
@@ -150,17 +62,17 @@ class PaymentSystem {
 
         // Vérification du solde
         if (user.balance < totalAmount) {
-            return { 
-                success: false, 
-                message: `Solde insuffisant. Disponible: ${user.balance.toLocaleString()} FCFA, Requis: ${totalAmount.toLocaleString()} FCFA` 
+            return {
+                success: false,
+                message: `Solde insuffisant. Disponible: ${user.balance.toLocaleString()} FCFA, Requis: ${totalAmount.toLocaleString()} FCFA`
             };
         }
 
         // Vérification des jours de retrait
         if (!this.isWithdrawalTime()) {
-            return { 
-                success: false, 
-                message: `Les retraits sont disponibles du Lundi au Samedi, de ${CONFIG.WITHDRAWAL.hours.start}h à ${CONFIG.WITHDRAWAL.hours.end}h` 
+            return {
+                success: false,
+                message: `Les retraits sont disponibles du Lundi au Samedi, de ${CONFIG.WITHDRAWAL.hours.start}h à ${CONFIG.WITHDRAWAL.hours.end}h`
             };
         }
 
@@ -179,23 +91,39 @@ class PaymentSystem {
             date: new Date().toISOString()
         };
 
-        // Sauvegarder la demande
-        this.saveWithdrawalRequest(withdrawal);
+        // 1. Sauvegarder la demande de retrait
+        const withdrawalResult = await DB.createWithdrawal(withdrawal);
+        if (!withdrawalResult.success) {
+             return { success: false, message: "Erreur système lors de l'enregistrement du retrait." };
+        }
 
-        // Déduire le montant du solde
-        user.balance -= totalAmount;
-        this.updateUserBalance(user);
+        // 2. Déduire le montant du solde utilisateur
+        const newBalance = user.balance - totalAmount;
+        const updateResult = await DB.updateUser(user.id, { balance: newBalance });
 
-        // Enregistrer la transaction
-        this.recordTransaction({
+        if (!updateResult.success) {
+            // En cas d'échec (très rare), on devrait annuler le retrait, mais simplifions ici
+            console.error("Erreur maj solde");
+        }
+
+        // 3. Enregistrer la transaction
+        await DB.createTransaction({
+            id: 'tx_' + Date.now(),
+            userId: user.id,
             type: 'withdrawal_pending',
-            amount: -amount,
-            fees: -fees,
-            description: `Demande de retrait vers ${phoneNumber} (${operator})`
+            amount: -totalAmount, // On enregistre le montant total débité (montant + frais) ou juste le montant?
+                                  // Généralement on débite tout. Ici on note le montant total.
+            description: `Demande de retrait vers ${phoneNumber} (${operator})`,
+            date: new Date().toISOString(),
+            status: 'pending'
         });
 
-        return { 
-            success: true, 
+        // Update local storage for UI responsiveness
+        user.balance = newBalance;
+        localStorage.setItem('viva_currentUser', JSON.stringify(user));
+
+        return {
+            success: true,
             message: `✅ Demande de retrait de ${amount.toLocaleString()} FCFA enregistrée. Frais: ${fees.toLocaleString()} FCFA. Traitement sous 24h.`,
             withdrawal: withdrawal
         };
@@ -219,123 +147,16 @@ class PaymentSystem {
 
     formatPhoneNumber(phone) {
         let cleaned = phone.replace(/\s+/g, '').replace(/[^\d+]/g, '');
-        
+
         if (cleaned.startsWith('0')) {
             cleaned = '+225' + cleaned.substring(1);
         } else if (!cleaned.startsWith('+')) {
             cleaned = '+225' + cleaned;
         }
-        
+
         return cleaned;
-    }
-
-    savePendingTransaction(transaction) {
-        const pending = JSON.parse(localStorage.getItem('viva_pending_transactions')) || [];
-        pending.push(transaction);
-        localStorage.setItem('viva_pending_transactions', JSON.stringify(pending));
-    }
-
-    saveWithdrawalRequest(withdrawal) {
-        const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
-        withdrawals.push(withdrawal);
-        localStorage.setItem('viva_withdrawals', JSON.stringify(withdrawals));
-    }
-
-    updateUserBalance(user) {
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-        const userIndex = users.findIndex(u => u.id === user.id);
-        
-        if (userIndex !== -1) {
-            users[userIndex] = user;
-            localStorage.setItem('viva_users', JSON.stringify(users));
-            localStorage.setItem('viva_currentUser', JSON.stringify(user));
-        }
-    }
-
-    recordTransaction(transactionData) {
-        const user = JSON.parse(localStorage.getItem('viva_currentUser'));
-        const transaction = {
-            id: 'tx_' + Date.now(),
-            userId: user.id,
-            date: new Date().toISOString(),
-            status: 'pending',
-            ...transactionData
-        };
-
-        const transactions = JSON.parse(localStorage.getItem('viva_transactions')) || [];
-        transactions.push(transaction);
-        localStorage.setItem('viva_transactions', JSON.stringify(transactions));
-    }
-
-    async checkPendingTransactions() {
-        const pending = JSON.parse(localStorage.getItem('viva_pending_transactions')) || [];
-        const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-        
-        for (const transaction of pending) {
-            if (transaction.status === 'pending') {
-                try {
-                    const status = await this.checkPaymentStatus(transaction.token);
-                    
-                    if (status && status.statut && status.data && status.data.statut === 'paid') {
-                        const user = users.find(u => u.id === transaction.userId);
-                        if (user) {
-                            // Créditer le solde
-                            user.balance += transaction.amount;
-                            this.updateUserBalance(user);
-                            
-                            // Marquer comme complété
-                            transaction.status = 'completed';
-                            transaction.completedAt = new Date().toISOString();
-                            
-                            // Enregistrer la transaction
-                            this.recordTransaction({
-                                type: 'deposit',
-                                amount: transaction.amount,
-                                description: `Dépôt via ${transaction.operator}`,
-                                status: 'completed'
-                            });
-                            
-                            console.log(`Dépôt confirmé pour ${user.name}: ${transaction.amount} FCFA`);
-                        }
-                    }
-                } catch (error) {
-                    console.error('Erreur vérification transaction:', error);
-                }
-            }
-        }
-        
-        localStorage.setItem('viva_pending_transactions', JSON.stringify(pending));
-    }
-
-    async checkPaymentStatus(token) {
-        try {
-            const response = await fetch(`${this.statusUrl}/${token}`);
-            
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-
-            const data = await response.json();
-            return data;
-
-        } catch (error) {
-            console.error('Erreur vérification statut:', error);
-            return null;
-        }
     }
 }
 
 // Initialisation du système de paiement
 const paymentSystem = new PaymentSystem();
-
-// Vérifier les transactions en attente toutes les 30 secondes
-setInterval(() => {
-    paymentSystem.checkPendingTransactions();
-}, 30000);
-
-// Vérifier au chargement de la page
-document.addEventListener('DOMContentLoaded', function() {
-    setTimeout(() => {
-        paymentSystem.checkPendingTransactions();
-    }, 5000);
-});

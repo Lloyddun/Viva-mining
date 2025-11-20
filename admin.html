@@ -23,7 +23,8 @@
             </div>
             <nav class="admin-nav">
                 <a href="#" class="admin-nav-link active" onclick="showAdminSection('dashboard')">📊 Tableau de Bord</a>
-                <a href="#" class="admin-nav-link" onclick="showAdminSection('withdrawals')">💸 Gestion Retraits</a>
+                <a href="#" class="admin-nav-link" onclick="showAdminSection('deposits')">💰 Dépôts</a>
+                <a href="#" class="admin-nav-link" onclick="showAdminSection('withdrawals')">💸 Retraits</a>
                 <a href="#" class="admin-nav-link" onclick="showAdminSection('users')">👥 Utilisateurs</a>
                 <a href="#" class="admin-nav-link" onclick="showAdminSection('history')">📋 Historique</a>
                 <a href="#" class="admin-nav-link" onclick="showAdminSection('gifts')">🎁 Envoi Cadeaux</a>
@@ -57,6 +58,14 @@
                         <h3>Argent sur Comptes</h3>
                         <div class="admin-stat-number" id="totalAccountMoney">0 FCFA</div>
                     </div>
+                </div>
+            </div>
+
+            <!-- Gestion Dépôts (NOUVEAU) -->
+             <div id="admin-deposits" class="admin-section">
+                <h1>Gestion des Dépôts</h1>
+                <div class="withdrawals-list" id="depositsList">
+                    <!-- Liste des dépôts en attente -->
                 </div>
             </div>
 
@@ -102,6 +111,10 @@
         </div>
     </div>
 
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+    <script src="firebase-config.js"></script>
+    <script src="db.js"></script>
     <script src="config.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
@@ -117,36 +130,39 @@
 
             authCheck.style.display = 'none';
             adminContent.style.display = 'flex';
-            
+
             loadAdminDashboard();
         });
 
-        function loadAdminDashboard() {
-            updateAdminStats();
-            loadAdminWithdrawals();
-            loadAdminUsers();
-            loadAdminHistory();
-            loadGiftUsers();
+        async function loadAdminDashboard() {
+            await updateAdminStats();
+            await loadAdminWithdrawals();
+            await loadAdminDeposits();
+            await loadAdminUsers();
+            await loadAdminHistory();
+            await loadGiftUsers();
         }
 
-        function updateAdminStats() {
-            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-            const transactions = JSON.parse(localStorage.getItem('viva_transactions')) || [];
-            const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
+        async function updateAdminStats() {
+            const users = await DB.getAllUsers();
+            const transactions = await DB.getAllTransactions();
+            const withdrawals = await DB.getWithdrawals();
+            // Assuming deposits are transactions or separate. If stored in DB.DEPOSITS, need to fetch.
+            const deposits = await DB.getDeposits('completed');
 
             const totalUsers = users.length;
-            const totalMoneyReceived = transactions
-                .filter(t => (t.type === 'deposit' || t.type === 'machine_purchase') && t.status === 'completed')
-                .reduce((sum, t) => sum + Math.abs(t.amount), 0);
-            
+
+            // Calcul plus précis basé sur les dépôts validés
+            const totalMoneyReceived = deposits.reduce((sum, d) => sum + d.amount, 0);
+
             const totalWithdrawals = withdrawals
                 .filter(w => w.status === 'completed')
                 .reduce((sum, w) => sum + w.amount, 0);
-            
+
             const totalFees = withdrawals
                 .filter(w => w.status === 'completed')
                 .reduce((sum, w) => sum + w.fees, 0);
-            
+
             const totalAccountMoney = users.reduce((sum, u) => sum + u.balance, 0);
 
             document.getElementById('totalUsers').textContent = totalUsers;
@@ -156,18 +172,16 @@
             document.getElementById('totalAccountMoney').textContent = totalAccountMoney.toLocaleString() + ' FCFA';
         }
 
-        function loadAdminWithdrawals() {
+        async function loadAdminWithdrawals() {
             const container = document.getElementById('withdrawalsList');
-            const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
-            
-            const pendingWithdrawals = withdrawals.filter(w => w.status === 'pending');
+            const withdrawals = await DB.getWithdrawals('pending');
 
-            if (pendingWithdrawals.length === 0) {
+            if (withdrawals.length === 0) {
                 container.innerHTML = '<p class="no-data">Aucune demande de retrait en attente.</p>';
                 return;
             }
 
-            container.innerHTML = pendingWithdrawals.map(withdrawal => `
+            container.innerHTML = withdrawals.map(withdrawal => `
                 <div class="withdrawal-item">
                     <div class="withdrawal-info">
                         <strong>${withdrawal.userName}</strong>
@@ -185,9 +199,34 @@
             `).join('');
         }
 
-        function loadAdminUsers() {
+        async function loadAdminDeposits() {
+            const container = document.getElementById('depositsList');
+            const deposits = await DB.getDeposits('pending');
+
+            if (deposits.length === 0) {
+                container.innerHTML = '<p class="no-data">Aucune demande de dépôt en attente.</p>';
+                return;
+            }
+
+            container.innerHTML = deposits.map(deposit => `
+                <div class="withdrawal-item">
+                    <div class="withdrawal-info">
+                        <strong>${deposit.userName}</strong>
+                        <p>${deposit.phone} • ${deposit.operator}</p>
+                        <p>Montant: <strong>${deposit.amount.toLocaleString()} FCFA</strong></p>
+                        <small>${new Date(deposit.date).toLocaleString()}</small>
+                    </div>
+                    <div class="withdrawal-actions">
+                        <button class="btn-success" onclick="approveDeposit('${deposit.id}')">✅ Valider</button>
+                        <button class="btn-warning" onclick="rejectDeposit('${deposit.id}')">❌ Refuser</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function loadAdminUsers() {
             const container = document.getElementById('usersList');
-            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+            const users = await DB.getAllUsers();
 
             if (users.length === 0) {
                 container.innerHTML = '<p class="no-data">Aucun utilisateur inscrit.</p>';
@@ -205,7 +244,7 @@
                         <p>Machines: ${user.machines ? user.machines.length : 0}</p>
                     </div>
                     <div class="user-actions">
-                        <button class="${user.blocked ? 'btn-success' : 'btn-warning'}" 
+                        <button class="${user.blocked ? 'btn-success' : 'btn-warning'}"
                                 onclick="toggleUserBlock('${user.id}')">
                             ${user.blocked ? '✅ Débloquer' : '🚫 Bloquer'}
                         </button>
@@ -214,19 +253,19 @@
             `).join('');
         }
 
-        function loadAdminHistory() {
+        async function loadAdminHistory() {
             const container = document.getElementById('transactionsList');
-            const transactions = JSON.parse(localStorage.getItem('viva_transactions')) || [];
-            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+            const transactions = await DB.getAllTransactions();
+            // Note: DB.getAllTransactions already sorts desc, but we can ensure it here or via DB
+            // Since we fetch users inside map, it might be slow. Optimization: Fetch all users once.
+            const users = await DB.getAllUsers();
 
-            const sortedTransactions = transactions.sort((a, b) => new Date(b.date) - new Date(a.date));
-
-            if (sortedTransactions.length === 0) {
+            if (transactions.length === 0) {
                 container.innerHTML = '<p class="no-data">Aucune transaction enregistrée.</p>';
                 return;
             }
 
-            container.innerHTML = sortedTransactions.map(transaction => {
+            container.innerHTML = transactions.map(transaction => {
                 const user = users.find(u => u.id === transaction.userId);
                 const userName = user ? user.name : 'Utilisateur inconnu';
                 const amountClass = transaction.amount > 0 ? 'positive' : 'negative';
@@ -247,9 +286,9 @@
             }).join('');
         }
 
-        function loadGiftUsers() {
+        async function loadGiftUsers() {
             const select = document.getElementById('giftUserSelect');
-            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
+            const users = await DB.getAllUsers();
 
             select.innerHTML = '<option value="">Sélectionner un utilisateur</option>' +
                 users.map(user => `
@@ -257,65 +296,103 @@
                 `).join('');
         }
 
-        function approveWithdrawal(withdrawalId) {
-            const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
-            const withdrawal = withdrawals.find(w => w.id === withdrawalId);
-            
-            if (withdrawal) {
-                withdrawal.status = 'completed';
-                withdrawal.processedAt = new Date().toISOString();
-                withdrawal.processedBy = 'admin';
-                
-                localStorage.setItem('viva_withdrawals', JSON.stringify(withdrawals));
+        // --- ACTIONS RETRAITS ---
+
+        async function approveWithdrawal(withdrawalId) {
+            const result = await DB.updateWithdrawalStatus(withdrawalId, 'completed');
+            if (result.success) {
                 showNotification('Retrait approuvé avec succès!', 'success');
                 loadAdminWithdrawals();
                 updateAdminStats();
+            } else {
+                showNotification('Erreur lors de l\'approbation.', 'error');
             }
         }
 
-        function rejectWithdrawal(withdrawalId) {
-            const withdrawals = JSON.parse(localStorage.getItem('viva_withdrawals')) || [];
-            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-            
+        async function rejectWithdrawal(withdrawalId) {
+            // Pour refuser, il faut d'abord récupérer la demande pour connaître le montant à rembourser
+            // Cependant, dans notre DB.js simplifié, nous n'avons pas getWithdrawalById
+            // Nous allons utiliser getWithdrawals et filtrer.
+            const withdrawals = await DB.getWithdrawals(); // Fetch all or filter? optimizing: add getById in DB.js ideally
             const withdrawal = withdrawals.find(w => w.id === withdrawalId);
+
             if (withdrawal) {
-                // Rembourser l'utilisateur
-                const user = users.find(u => u.id === withdrawal.userId);
+                const user = await DB.getUser(withdrawal.userId);
                 if (user) {
-                    user.balance += withdrawal.total;
-                    
-                    // Mettre à jour l'utilisateur
-                    const userIndex = users.findIndex(u => u.id === user.id);
-                    if (userIndex !== -1) {
-                        users[userIndex] = user;
-                        localStorage.setItem('viva_users', JSON.stringify(users));
-                    }
+                    // Rembourser
+                    const newBalance = user.balance + withdrawal.total;
+                    await DB.updateUser(user.id, { balance: newBalance });
+
+                    // Transaction de remboursement (optionnel mais recommandé pour traçabilité)
+                     await DB.createTransaction({
+                        id: 'tx_' + Date.now(),
+                        userId: user.id,
+                        type: 'withdrawal_rejected',
+                        amount: withdrawal.total,
+                        description: `Remboursement retrait refusé`,
+                        date: new Date().toISOString(),
+                        status: 'completed'
+                    });
                 }
 
-                withdrawal.status = 'rejected';
-                withdrawal.processedAt = new Date().toISOString();
-                withdrawal.processedBy = 'admin';
-                
-                localStorage.setItem('viva_withdrawals', JSON.stringify(withdrawals));
+                await DB.updateWithdrawalStatus(withdrawalId, 'rejected');
                 showNotification('Retrait refusé et montant remboursé!', 'success');
                 loadAdminWithdrawals();
                 updateAdminStats();
             }
         }
 
-        function toggleUserBlock(userId) {
-            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-            const user = users.find(u => u.id === userId);
-            
+        // --- ACTIONS DÉPÔTS ---
+
+        async function approveDeposit(depositId) {
+            const deposits = await DB.getDeposits();
+            const deposit = deposits.find(d => d.id === depositId);
+
+            if (deposit && deposit.status === 'pending') {
+                const user = await DB.getUser(deposit.userId);
+                if (user) {
+                    // Créditer le compte
+                    const newBalance = user.balance + deposit.amount;
+                    await DB.updateUser(user.id, { balance: newBalance });
+
+                    // Enregistrer transaction crédit
+                    await DB.createTransaction({
+                        id: 'tx_' + Date.now(),
+                        userId: user.id,
+                        type: 'deposit',
+                        amount: deposit.amount,
+                        description: `Dépôt validé (${deposit.operator})`,
+                        date: new Date().toISOString(),
+                        status: 'completed'
+                    });
+                }
+
+                await DB.updateDepositStatus(depositId, 'completed');
+                showNotification('Dépôt validé avec succès!', 'success');
+                loadAdminDeposits();
+                updateAdminStats();
+            }
+        }
+
+        async function rejectDeposit(depositId) {
+            await DB.updateDepositStatus(depositId, 'rejected');
+            showNotification('Dépôt refusé.', 'warning');
+            loadAdminDeposits();
+        }
+
+
+        // --- ACTIONS UTILISATEURS ---
+
+        async function toggleUserBlock(userId) {
+            const user = await DB.getUser(userId);
             if (user) {
-                user.blocked = !user.blocked;
-                localStorage.setItem('viva_users', JSON.stringify(users));
-                showNotification(`Utilisateur ${user.blocked ? 'bloqué' : 'débloqué'}!`, 'success');
+                await DB.updateUser(userId, { blocked: !user.blocked });
+                showNotification(`Utilisateur ${!user.blocked ? 'bloqué' : 'débloqué'}!`, 'success');
                 loadAdminUsers();
             }
         }
 
-        function sendGift() {
+        async function sendGift() {
             const userId = document.getElementById('giftUserSelect').value;
             const amount = parseInt(document.getElementById('giftAmount').value);
 
@@ -324,15 +401,13 @@
                 return;
             }
 
-            const users = JSON.parse(localStorage.getItem('viva_users')) || [];
-            const user = users.find(u => u.id === userId);
+            const user = await DB.getUser(userId);
 
             if (user) {
-                user.balance += amount;
-                
-                // Enregistrer la transaction
-                const transactions = JSON.parse(localStorage.getItem('viva_transactions')) || [];
-                transactions.push({
+                const newBalance = user.balance + amount;
+                await DB.updateUser(userId, { balance: newBalance });
+
+                await DB.createTransaction({
                     id: 'tx_' + Date.now(),
                     userId: user.id,
                     type: 'admin_gift',
@@ -341,20 +416,12 @@
                     date: new Date().toISOString(),
                     status: 'completed'
                 });
-                localStorage.setItem('viva_transactions', JSON.stringify(transactions));
 
-                // Mettre à jour l'utilisateur
-                const userIndex = users.findIndex(u => u.id === user.id);
-                if (userIndex !== -1) {
-                    users[userIndex] = user;
-                    localStorage.setItem('viva_users', JSON.stringify(users));
-                }
-                
                 updateAdminStats();
                 loadGiftUsers();
-                
+
                 showNotification(`🎁 Cadeau de ${amount.toLocaleString()} FCFA envoyé à ${user.name}!`, 'success');
-                
+
                 document.getElementById('giftAmount').value = '';
             }
         }
@@ -372,18 +439,17 @@
             document.getElementById(`admin-${sectionName}`).classList.add('active');
 
             // Activer le lien correspondant
-            event.target.classList.add('active');
+            // Note: event is implicit
+             if (event && event.target) {
+                event.target.classList.add('active');
+             }
 
             // Recharger les données
-            if (sectionName === 'dashboard') {
-                updateAdminStats();
-            } else if (sectionName === 'withdrawals') {
-                loadAdminWithdrawals();
-            } else if (sectionName === 'users') {
-                loadAdminUsers();
-            } else if (sectionName === 'history') {
-                loadAdminHistory();
-            }
+            if (sectionName === 'dashboard') updateAdminStats();
+            else if (sectionName === 'deposits') loadAdminDeposits();
+            else if (sectionName === 'withdrawals') loadAdminWithdrawals();
+            else if (sectionName === 'users') loadAdminUsers();
+            else if (sectionName === 'history') loadAdminHistory();
         }
 
         function adminLogout() {
